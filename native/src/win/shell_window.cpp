@@ -10,6 +10,7 @@ namespace {
 constexpr UINT WM_APP_TRAY = WM_APP + 10;    // tray icon callback (lParam = mouse message)
 constexpr UINT WM_APP_TASK = WM_APP + 11;    // lParam: std::function<void()>* (owned by receiver)
 constexpr UINT WM_APP_NOTIFY = WM_APP + 12;  // lParam: NotifyPayload* (owned by receiver)
+constexpr UINT WM_APP_ACTIVATE = WM_APP + 13;
 constexpr UINT_PTR kRetryTimer = 1;
 constexpr const wchar_t* kClassName = L"WinTrackShellWindow";
 constexpr UINT kTrayId = 1;
@@ -134,6 +135,9 @@ LRESULT ShellWindow::Impl::handle(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_POWERBROADCAST:
             if (wp == PBT_APMSUSPEND && callbacks.onSuspend) callbacks.onSuspend();
             return TRUE;
+        case WM_APP_ACTIVATE:
+            if (callbacks.onOpen) callbacks.onOpen();
+            return 0;
         case WM_APP_TRAY:
             if (lp == WM_LBUTTONUP) { if (callbacks.onOpen) callbacks.onOpen(); }
             else if (lp == WM_RBUTTONUP || lp == WM_CONTEXTMENU) showMenu();

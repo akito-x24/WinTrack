@@ -231,12 +231,12 @@ const char* autoCategorize(const std::string& appName, const std::string& exePat
 bool autoIgnoreApp(const std::string& appName, const std::string& exePath) {
     const std::string lower = asciiLower(appName);
     const std::string pathLower = asciiLower(exePath);
-    return matchesAny(lower, {"explorer.exe", "searchhost.exe", "searchapp.exe",
-                              "textinputhost.exe", "widgets.exe", "lockapp.exe",
-                              "shellexperiencehost.exe", "runtimebroker.exe",
-                              "startmenuexperiencehost.exe", "applicationframehost.exe",
-                              "dwm.exe"}) ||
-           containsStr(pathLower, "\\windows\\systemapps\\");
+    return matchesAny(lower, {"explorer.exe", "searchhost.exe", "searchapp.exe", "shellhost.exe",
+                          "textinputhost.exe", "widgets.exe", "lockapp.exe", "credentialuibroker.exe",
+                          "shellexperiencehost.exe", "runtimebroker.exe", "openwith.exe", "un.exe",
+                          "startmenuexperiencehost.exe", "applicationframehost.exe",
+                          "dwm.exe"}) ||
+       containsStr(pathLower, "\\windows\\systemapps\\");
 }
 
 std::optional<int64_t> normalizeDailyLimit(std::optional<int64_t> limitMinutes) {

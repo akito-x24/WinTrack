@@ -1,4 +1,4 @@
-// WinTrack entry point: tracker + monitor thread + command router + WebView2 windows + tray.
+﻿// WinTrack entry point: tracker + monitor thread + command router + WebView2 windows + tray.
 //
 // Behaviour (matches the original WinTrack v2.4.0):
 //  * The window is hidden at startup when settings.start_minimized is true (the default). The
@@ -336,9 +336,49 @@ int App::run() {
     return 0;
 }
 
-}  // namespace
+}
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    HANDLE mutex = CreateMutexW(
+        nullptr,
+        TRUE,
+        L"Local\\WinTrack.SingleInstance.A2D5B8C1-7E34-4F91"
+    );
+
+    if (!mutex) {
+        MessageBoxW(
+            nullptr,
+            L"WinTrack could not check whether another instance is running.",
+            L"WinTrack",
+            MB_OK | MB_ICONERROR
+        );
+        return 1;
+    }
+
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        HWND existingWindow = nullptr;
+
+        // Give the first instance time to create its shell window.
+        for (int i = 0; i < 30 && !existingWindow; ++i) {
+            existingWindow = FindWindowW(
+                L"WinTrackShellWindow",
+                L"WinTrack Shell"
+            );
+
+            if (!existingWindow) Sleep(100);
+        }
+
+        if (existingWindow) {
+            PostMessageW(existingWindow, WM_APP + 13, 0, 0);
+        }
+
+        CloseHandle(mutex);
+        return 0;
+    }
+
     App app;
-    return app.run();
+    int result = app.run();
+
+    CloseHandle(mutex);
+    return result;
 }

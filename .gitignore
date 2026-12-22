@@ -42,3 +42,7 @@ native/build/
 WinTrack_*_setup.exe
 
 WinTrack_*setup.exe
+
+# Installer dependencies and generated release files
+installer/prerequisites/*.exe
+release/
