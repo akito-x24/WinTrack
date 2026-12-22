@@ -37,7 +37,7 @@ export default function Sidebar() {
           />
           <div>
             <div className="text-sm font-semibold text-fp-text">WinTrack</div>
-            <div className="text-[10px] text-fp-muted">v2.4.0</div>
+            <div className="text-[10px] text-fp-muted">v3.0.0</div>
           </div>
         </div>
       </div>

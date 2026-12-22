@@ -8,6 +8,28 @@ import clsx from "clsx";
 
 type EditMode = "category" | "name" | null;
 
+const DAILY_LIMIT_MINUTES_MIN = 15;
+const DAILY_LIMIT_MINUTES_MAX = 1440;
+const DAILY_LIMIT_MINUTES_STEP = 15;
+
+function parseDailyLimitInput(value: string): number | null | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (!/^\d+$/.test(trimmed)) return undefined;
+
+  const minutes = Number(trimmed);
+  if (minutes === 0) return null;
+  if (
+    minutes >= DAILY_LIMIT_MINUTES_MIN &&
+    minutes <= DAILY_LIMIT_MINUTES_MAX &&
+    minutes % DAILY_LIMIT_MINUTES_STEP === 0
+  ) {
+    return minutes;
+  }
+
+  return undefined;
+}
+
 export default function AppBreakdown() {
   const {
     appList,
@@ -175,10 +197,29 @@ function AppEditRow({ app, editMode, onOpenEdit, onClose, onSaveName, onSaveCat,
   const [nameInput, setNameInput] = useState(app.display_name);
   const [editingLimit, setEditingLimit] = useState(false);
   const [limitInput, setLimitInput] = useState(app.daily_limit_minutes?.toString() ?? "");
+  const [limitError, setLimitError] = useState<string | null>(null);
   const [editingReminder, setEditingReminder] = useState(false);
   const [editingSoftLock, setEditingSoftLock] = useState(false);
 
   useEffect(() => { setNameInput(app.display_name); }, [app.display_name]);
+  useEffect(() => {
+    if (!editingLimit) {
+      setLimitInput(app.daily_limit_minutes?.toString() ?? "");
+      setLimitError(null);
+    }
+  }, [app.daily_limit_minutes, editingLimit]);
+
+  const saveDailyLimit = async () => {
+    const parsed = parseDailyLimitInput(limitInput);
+    if (parsed === undefined) {
+      setLimitError("Use 0 or 15-1440 in 15m steps");
+      return;
+    }
+
+    await useStore.getState().updateAppDailyLimit(app.id, parsed);
+    setLimitError(null);
+    setEditingLimit(false);
+  };
 
   return (
     <tr className={clsx(
@@ -269,6 +310,7 @@ function AppEditRow({ app, editMode, onOpenEdit, onClose, onSaveName, onSaveCat,
               {CATEGORY_LABELS.map(cat => <option key={cat} value={cat}>{cat}</option>)}
             </select>
             <button onClick={onClose} className="text-xs text-fp-red">✕</button>
+
           </div>
         ) : (
           <button
@@ -283,46 +325,57 @@ function AppEditRow({ app, editMode, onOpenEdit, onClose, onSaveName, onSaveCat,
 
       <td className="px-4 py-3 text-right">
         {editingLimit ? (
-          <div className="flex items-center justify-end gap-1">
+          <div className="flex flex-col items-end gap-1">
+            <div className="flex items-center justify-end gap-1">
             <input
               autoFocus
               type="number"
-              min="1"
+              min="0"
+              max={DAILY_LIMIT_MINUTES_MAX}
+              step={DAILY_LIMIT_MINUTES_STEP}
               placeholder="mins"
               value={limitInput}
-              onChange={(e) => setLimitInput(e.target.value)}
+              onChange={(e) => {
+                const value = e.target.value;
+                if (/^\d*$/.test(value)) {
+                  setLimitInput(value);
+                  setLimitError(null);
+                }
+              }}
               onKeyDown={async (e) => {
+                if (["-", "+", ".", "e", "E"].includes(e.key)) {
+                  e.preventDefault();
+                }
+
                 if (e.key === "Enter") {
-                  await useStore.getState().updateAppDailyLimit(
-                    app.id,
-                    limitInput.trim()
-                      ? Number(limitInput)
-                      : null
-                  );
-                  setEditingLimit(false);
+                  await saveDailyLimit();
                 }
 
                 if (e.key === "Escape") {
+                  setLimitInput(app.daily_limit_minutes?.toString() ?? "");
+                  setLimitError(null);
                   setEditingLimit(false);
                 }
               }}
-              className="w-16 px-2 py-1 text-xs rounded bg-fp-card border border-fp-border text-fp-text"
+              className={clsx(
+                "w-16 px-2 py-1 text-xs rounded bg-fp-card border text-fp-text",
+                limitError ? "border-fp-red" : "border-fp-border"
+              )}
             />
 
             <button
-              onClick={async () => {
-                await useStore.getState().updateAppDailyLimit(
-                  app.id,
-                  limitInput.trim()
-                    ? Number(limitInput)
-                    : null
-                );
-                setEditingLimit(false);
-              }}
-              className="text-fp-green text-xs"
+              onClick={saveDailyLimit}
+              disabled={parseDailyLimitInput(limitInput) === undefined}
+              className="text-fp-green text-xs disabled:opacity-40"
             >
               ✓
             </button>
+            </div>
+            {limitError && (
+              <span className="text-[10px] text-fp-red whitespace-nowrap">
+                {limitError}
+              </span>
+            )}
           </div>
         ) : (
           <button

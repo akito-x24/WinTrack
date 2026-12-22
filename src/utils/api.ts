@@ -1,17 +1,15 @@
-import { invoke } from "@tauri-apps/api/core";
-import { open as dialogOpen, save as dialogSave } from "@tauri-apps/plugin-dialog";
-import { enable as enableAutostart, disable as disableAutostart } from "@tauri-apps/plugin-autostart";
-import { sendNotification } from "@tauri-apps/plugin-notification";
+import {
+  invoke, isNative,
+  nativeSetAutostart, nativeNotify, nativePickSavePath, nativePickFolder,
+} from "./bridge";
 import type {
   DailyStats, WeeklyStats, MonthlyStats, HourlyHeatmap,
   Timeline, Settings, CurrentSession, App,
   AppUsage, CategoryUsage
 } from "../types";
 
-const isTauri = () => "__TAURI_INTERNALS__" in window;
-
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  if (!isTauri()) return getMockData(cmd, args) as T;
+  if (!isNative()) return getMockData(cmd, args) as T;
   return invoke<T>(cmd, args);
 }
 
@@ -34,10 +32,9 @@ export const api = {
   updateAppDailyLimit: (app_id: number, limit_minutes: number | null) => call<boolean>("update_app_daily_limit", { appId: app_id, limitMinutes: limit_minutes }),
 
   closeProcess: (process_name: string) => call<void>("close_process", { processName: process_name }),
-  
-  // //COMING SOON - FEATURE UNDER PROGRESS
-  // // Grant 5 more minutes to an app that reached its limit
-  // grantAppMoreTime: (app_id: number) => call<void>("grant_app_more_time", { appId: app_id }),
+  grantAppMoreTime: (app_id: number) => call<void>("grant_app_more_time", { appId: app_id }),
+  finishSoftLockWarning: (app_id: number) => call<void>("finish_soft_lock_warning", { appId: app_id }),
+  getSoftLockAppDetails: (app_id: number) => call<{ display_name: string; icon_data?: string | null }>("get_soft_lock_app_details", { appId: app_id }),
 
   resetTrackingData: () => call<void>("reset_tracking_data"),
   factoryReset: () => call<void>("factory_reset"),
@@ -53,10 +50,9 @@ export const api = {
 
   // ─── Autostart ────────────────────────────────────────────────────────────
   setAutostart: async (enabled: boolean): Promise<void> => {
-    if (!isTauri()) return;
+    if (!isNative()) return;
     try {
-      if (enabled) await enableAutostart();
-      else await disableAutostart();
+      await nativeSetAutostart(enabled);
     } catch (e) {
       console.warn("Autostart error:", e);
     }
@@ -64,9 +60,9 @@ export const api = {
 
   // ─── Notifications ────────────────────────────────────────────────────────
   sendNotification: async (title: string, body: string): Promise<void> => {
-    if (!isTauri()) { console.log("Notification:", title, body); return; }
+    if (!isNative()) { console.log("Notification:", title, body); return; }
     try {
-      await sendNotification({ title, body });
+      await nativeNotify(title, body);
     } catch (e) {
       console.warn("Notification error:", e);
     }
@@ -75,13 +71,9 @@ export const api = {
   // ─── Folder picker (for DB move) ──────────────────────────────────────────
   /** Open a native folder picker and return the chosen path (or null if cancelled). */
   pickFolder: async (): Promise<string | null> => {
-    if (!isTauri()) return "C:\\Users\\User\\Documents";
+    if (!isNative()) return "C:\\Users\\User\\Documents";
     try {
-      const result = await dialogOpen({
-        directory: true,
-        multiple: false,
-        title: "Select folder for database",
-      });
+      const result = await nativePickFolder("Select folder for database");
       return typeof result === "string" ? result : null;
     } catch (e) {
       console.warn("Folder picker error:", e);
@@ -91,15 +83,9 @@ export const api = {
 
   // ─── File save picker (for export) ────────────────────────────────────────
   pickSavePath: async (format: "csv" | "json"): Promise<string | null> => {
-    if (!isTauri()) return `C:\\Users\\User\\Downloads\\wintrack-export.${format}`;
+    if (!isNative()) return `C:\\Users\\User\\Downloads\\wintrack-export.${format}`;
     try {
-      const result = await dialogSave({
-        title: "Save export file",
-        defaultPath: `wintrack-export.${format}`,
-        filters: format === "csv"
-          ? [{ name: "CSV", extensions: ["csv"] }]
-          : [{ name: "JSON", extensions: ["json"] }],
-      });
+      const result = await nativePickSavePath(format);
       return typeof result === "string" ? result : null;
     } catch (e) {
       console.warn("Save picker error:", e);
@@ -120,6 +106,7 @@ const _initialMockApps: AppUsage[] = [
   { app_name: "Notion", executable_path: "C:\\Notion\\notion.exe", category: "Productive", duration_seconds: 2700, sessions: 4 },
   { app_name: "Slack", executable_path: "C:\\Slack\\slack.exe", category: "Productive", duration_seconds: 1200, sessions: 8 },
   { app_name: "Terminal", executable_path: "C:\\Windows\\cmd.exe", category: "Development", duration_seconds: 2400, sessions: 6 },
+  { app_name: "PowerToys", executable_path: "C:\\Program Files\\PowerToys\\PowerToys.exe", category: "Tools", duration_seconds: 600, sessions: 2 },
 ];
 
 let _mockAppList: (App & { total_seconds: number })[] = _initialMockApps.map((a, i) => ({
@@ -154,6 +141,7 @@ function getMockData(cmd: string, args?: Record<string, unknown>): unknown {
     { category: "Entertainment", duration_seconds: 3600 },
     { category: "Social", duration_seconds: 1800 },
     { category: "Gaming", duration_seconds: 900 },
+    { category: "Tools", duration_seconds: 600 },
   ];
 
   const todayStats: DailyStats = {
@@ -246,6 +234,19 @@ function getMockData(cmd: string, args?: Record<string, unknown>): unknown {
       const idx = _mockAppList.findIndex(a => a.id === app_id);
       if (idx >= 0 && display_name) { _mockAppList[idx].display_name = display_name; }
       return null;
+    }
+
+    case "grant_app_more_time":
+    case "finish_soft_lock_warning":
+      return null;
+
+    case "get_soft_lock_app_details": {
+      const app_id = Number(args?.appId ?? -1);
+      const app = _mockAppList.find(a => a.id === app_id);
+      return {
+        display_name: app?.display_name ?? app?.app_name ?? "Application",
+        icon_data: app?.icon_data ?? null,
+      };
     }
 
     default: return null;

@@ -1,0 +1,270 @@
+diff -ruN -x node_modules -x dist -x package-lock.json -x assets a/package.json b/package.json
+--- a/package.json	2026-11-01 07:58:47.647897485 +0000
++++ b/package.json	2026-11-01 08:00:12.760615237 +0000
+@@ -6,15 +6,9 @@
+   "scripts": {
+     "dev": "vite",
+     "build": "tsc && vite build",
+-    "preview": "vite preview",
+-    "tauri": "tauri"
++    "preview": "vite preview"
+   },
+   "dependencies": {
+-    "@tauri-apps/api": "^2.0.0",
+-    "@tauri-apps/plugin-autostart": "^2.0.0",
+-    "@tauri-apps/plugin-dialog": "^2.0.0",
+-    "@tauri-apps/plugin-notification": "^2.0.0",
+-    "@tauri-apps/plugin-shell": "^2.0.0",
+     "clsx": "^2.1.0",
+     "date-fns": "^3.6.0",
+     "react": "^18.3.0",
+@@ -23,7 +17,6 @@
+     "zustand": "^4.5.0"
+   },
+   "devDependencies": {
+-    "@tauri-apps/cli": "^2.0.0",
+     "@types/node": "^25.9.1",
+     "@types/react": "^18.3.0",
+     "@types/react-dom": "^18.3.0",
+diff -ruN -x node_modules -x dist -x package-lock.json -x assets a/src/App.tsx b/src/App.tsx
+--- a/src/App.tsx	2026-11-01 07:58:47.649383521 +0000
++++ b/src/App.tsx	2026-11-01 08:00:12.760376467 +0000
+@@ -10,7 +10,7 @@
+ import TimelineView from "./pages/TimelineView";
+ import SettingsPage from "./pages/SettingsPage";
+ import ExportCenter from "./pages/ExportCenter";
+-import { getCurrentWindow } from "@tauri-apps/api/window";
++import { windowLabel } from "./utils/bridge";
+ import SoftLockPage from "./pages/SoftLockPage";
+
+ export default function App() {
+@@ -30,7 +30,7 @@
+   }, []);
+
+   useEffect(() => {
+-    const label = getCurrentWindow().label;
++    const label = windowLabel();
+     if (label.startsWith("soft-lock")) {
+       setIsSoftLockWindow(true);
+     }
+diff -ruN -x node_modules -x dist -x package-lock.json -x assets a/src/pages/SoftLockPage.tsx b/src/pages/SoftLockPage.tsx
+--- a/src/pages/SoftLockPage.tsx	2026-11-01 07:58:47.648646038 +0000
++++ b/src/pages/SoftLockPage.tsx	2026-11-01 08:00:12.760497494 +0000
+@@ -1,5 +1,5 @@
+ import { useEffect, useRef, useState } from "react";
+-import { getCurrentWindow } from "@tauri-apps/api/window";
++import { closeCurrentWindow } from "../utils/bridge";
+ import { AppIcon } from "../components/ui";
+ import { api } from "../utils/api";
+ import { formatDuration } from "../utils/helpers";
+@@ -38,7 +38,7 @@
+         console.error("Failed to finish soft lock warning:", err);
+       });
+     }
+-    await getCurrentWindow().close();
++    await closeCurrentWindow();
+   };
+
+   const closeTargetApp = async () => {
+@@ -67,7 +67,7 @@
+     } catch (err) {
+       console.error("Failed to grant more time:", err);
+     } finally {
+-      await getCurrentWindow().close();
++      await closeCurrentWindow();
+     }
+   };
+
+diff -ruN -x node_modules -x dist -x package-lock.json -x assets a/src/utils/api.ts b/src/utils/api.ts
+--- a/src/utils/api.ts	2026-11-01 07:58:47.649308900 +0000
++++ b/src/utils/api.ts	2026-11-01 08:00:12.760254464 +0000
+@@ -1,17 +1,15 @@
+-import { invoke } from "@tauri-apps/api/core";
+-import { open as dialogOpen, save as dialogSave } from "@tauri-apps/plugin-dialog";
+-import { enable as enableAutostart, disable as disableAutostart } from "@tauri-apps/plugin-autostart";
+-import { sendNotification } from "@tauri-apps/plugin-notification";
++import {
++  invoke, isNative,
++  nativeSetAutostart, nativeNotify, nativePickSavePath, nativePickFolder,
++} from "./bridge";
+ import type {
+   DailyStats, WeeklyStats, MonthlyStats, HourlyHeatmap,
+   Timeline, Settings, CurrentSession, App,
+   AppUsage, CategoryUsage
+ } from "../types";
+
+-const isTauri = () => "__TAURI_INTERNALS__" in window;
+-
+ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+-  if (!isTauri()) return getMockData(cmd, args) as T;
++  if (!isNative()) return getMockData(cmd, args) as T;
+   return invoke<T>(cmd, args);
+ }
+
+@@ -52,10 +50,9 @@
+
+   // ─── Autostart ────────────────────────────────────────────────────────────
+   setAutostart: async (enabled: boolean): Promise<void> => {
+-    if (!isTauri()) return;
++    if (!isNative()) return;
+     try {
+-      if (enabled) await enableAutostart();
+-      else await disableAutostart();
++      await nativeSetAutostart(enabled);
+     } catch (e) {
+       console.warn("Autostart error:", e);
+     }
+@@ -63,9 +60,9 @@
+
+   // ─── Notifications ────────────────────────────────────────────────────────
+   sendNotification: async (title: string, body: string): Promise<void> => {
+-    if (!isTauri()) { console.log("Notification:", title, body); return; }
++    if (!isNative()) { console.log("Notification:", title, body); return; }
+     try {
+-      await sendNotification({ title, body });
++      await nativeNotify(title, body);
+     } catch (e) {
+       console.warn("Notification error:", e);
+     }
+@@ -74,13 +71,9 @@
+   // ─── Folder picker (for DB move) ──────────────────────────────────────────
+   /** Open a native folder picker and return the chosen path (or null if cancelled). */
+   pickFolder: async (): Promise<string | null> => {
+-    if (!isTauri()) return "C:\\Users\\User\\Documents";
++    if (!isNative()) return "C:\\Users\\User\\Documents";
+     try {
+-      const result = await dialogOpen({
+-        directory: true,
+-        multiple: false,
+-        title: "Select folder for database",
+-      });
++      const result = await nativePickFolder("Select folder for database");
+       return typeof result === "string" ? result : null;
+     } catch (e) {
+       console.warn("Folder picker error:", e);
+@@ -90,15 +83,9 @@
+
+   // ─── File save picker (for export) ────────────────────────────────────────
+   pickSavePath: async (format: "csv" | "json"): Promise<string | null> => {
+-    if (!isTauri()) return `C:\\Users\\User\\Downloads\\wintrack-export.${format}`;
++    if (!isNative()) return `C:\\Users\\User\\Downloads\\wintrack-export.${format}`;
+     try {
+-      const result = await dialogSave({
+-        title: "Save export file",
+-        defaultPath: `wintrack-export.${format}`,
+-        filters: format === "csv"
+-          ? [{ name: "CSV", extensions: ["csv"] }]
+-          : [{ name: "JSON", extensions: ["json"] }],
+-      });
++      const result = await nativePickSavePath(format);
+       return typeof result === "string" ? result : null;
+     } catch (e) {
+       console.warn("Save picker error:", e);
+diff -ruN -x node_modules -x dist -x package-lock.json -x assets a/src/utils/bridge.ts b/src/utils/bridge.ts
+--- a/src/utils/bridge.ts	1970-01-01 00:00:00.000000000 +0000
++++ b/src/utils/bridge.ts	2026-11-01 08:00:12.742349769 +0000
+@@ -0,0 +1,76 @@
++// Bridge between the React UI and the native WinTrack host (WebView2).
++//
++// Protocol (all messages are JSON strings):
++//   UI   -> host : { id: number, cmd: string, args: object }
++//   host -> UI   : { id: number, ok: true, result: any } | { id: number, ok: false, error: string }
++// Backend commands keep their original names and camelCase argument keys, so
++// call sites such as `invoke("get_daily_usage", { date })` are unchanged.
++// Native shell services use the `native_*` command names below.
++
++interface WebView2Bridge {
++  postMessage(message: string): void;
++  addEventListener(type: "message", listener: (event: MessageEvent) => void): void;
++}
++
++declare global {
++  interface Window {
++    chrome?: { webview?: WebView2Bridge };
++    /** Injected by the host before the page loads. */
++    __WINTRACK__?: { windowLabel: string };
++  }
++}
++
++type Pending = { resolve: (value: unknown) => void; reject: (reason: string) => void };
++
++const webview = typeof window !== "undefined" ? window.chrome?.webview : undefined;
++const pending = new Map<number, Pending>();
++let nextId = 1;
++
++if (webview) {
++  webview.addEventListener("message", (event: MessageEvent) => {
++    let msg: { id?: number; ok?: boolean; result?: unknown; error?: string };
++    try {
++      msg = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
++    } catch {
++      return;
++    }
++    if (typeof msg.id !== "number") return;
++    const entry = pending.get(msg.id);
++    if (!entry) return;
++    pending.delete(msg.id);
++    if (msg.ok) entry.resolve(msg.result ?? null);
++    else entry.reject(msg.error ?? "Unknown error");
++  });
++}
++
++/** True when running inside the native WinTrack host (false in a plain browser / `vite dev`). */
++export const isNative = (): boolean => !!webview;
++
++/** Calls a backend command. Rejects with the error message string on failure. */
++export function invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
++  if (!webview) return Promise.reject("Native bridge is not available");
++  const id = nextId++;
++  return new Promise<T>((resolve, reject) => {
++    pending.set(id, { resolve: resolve as (value: unknown) => void, reject });
++    webview.postMessage(JSON.stringify({ id, cmd, args }));
++  });
++}
++
++/** Label of the window this page runs in: "main" or "soft-lock". */
++export const windowLabel = (): string => window.__WINTRACK__?.windowLabel ?? "main";
++
++export const closeCurrentWindow = (): Promise<void> => invoke<void>("native_close_window");
++
++export const nativeSetAutostart = (enabled: boolean): Promise<void> =>
++  invoke<void>("native_set_autostart", { enabled });
++
++export const nativeNotify = (title: string, body: string): Promise<void> =>
++  invoke<void>("native_notify", { title, body });
++
++/** Native "Save as" dialog. Resolves to the chosen path, or null if cancelled. */
++export const nativePickSavePath = (format: "csv" | "json"): Promise<string | null> =>
++  invoke<string | null>("native_pick_save_path", { format });
++
++/** Native folder picker. Resolves to the chosen path, or null if cancelled. */
++export const nativePickFolder = (title: string): Promise<string | null> =>
++  invoke<string | null>("native_pick_folder", { title });
+diff -ruN -x node_modules -x dist -x package-lock.json -x assets a/vite.config.ts b/vite.config.ts
+--- a/vite.config.ts	2026-11-01 07:58:47.649768212 +0000
++++ b/vite.config.ts	2026-11-01 08:00:12.760697371 +0000
+@@ -17,19 +17,10 @@
+       ignored: ["**/src-tauri/**"],
+     },
+   },
+-  envPrefix: ["VITE_", "TAURI_ENV_*"],
+   build: {
+-    target:
+-      process.env.TAURI_ENV_PLATFORM == "windows"
+-        ? "chrome105"
+-        : process.env.TAURI_ENV_PLATFORM == "macos"
+-        ? "safari13"
+-        : "firefox115",
+-
+-    minify: !process.env.TAURI_ENV_DEBUG
+-      ? "esbuild"
+-      : false,
+-
+-    sourcemap: !!process.env.TAURI_ENV_DEBUG,
++    // WebView2 is Chromium-based.
++    target: "chrome105",
++    minify: "esbuild",
++    sourcemap: false,
+   },
+ });
+\ No newline at end of file

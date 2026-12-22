@@ -57,4 +57,4 @@ export default function WeeklyBarChart({ data }: Props) {
       </div>
     </div>
   );
-} 
+}

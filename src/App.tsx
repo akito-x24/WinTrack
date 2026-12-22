@@ -10,7 +10,7 @@ import AppBreakdown from "./pages/AppBreakdown";
 import TimelineView from "./pages/TimelineView";
 import SettingsPage from "./pages/SettingsPage";
 import ExportCenter from "./pages/ExportCenter";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { windowLabel } from "./utils/bridge";
 import SoftLockPage from "./pages/SoftLockPage";
 
 export default function App() {
@@ -30,24 +30,26 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const label = getCurrentWindow().label;
-
-    // if (label.startsWith("soft-lock")) {
+    const label = windowLabel();
     if (label.startsWith("soft-lock")) {
       setIsSoftLockWindow(true);
     }
   }, []);
 
   useEffect(() => {
+    if (isSoftLockWindow) return;
+
     refreshAll();
     fetchSettings();
     fetchAppList();
-  }, []);
+  }, [isSoftLockWindow]);
 
   useEffect(() => {
+    if (isSoftLockWindow) return;
+
     const interval = setInterval(() => refreshAll(), 30_000);
     return () => clearInterval(interval);
-  }, []);
+  }, [isSoftLockWindow]);
 
 
   const renderPage = () => {

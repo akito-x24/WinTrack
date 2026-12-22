@@ -31,3 +31,14 @@ desktop.ini
 .env.*
 *.tmp
 *.bak
+# C++ / CMake / Visual Studio build artifacts
+native/build/
+*.obj
+*.pdb
+*.ilk
+*.tlog/
+
+# Generated installers
+WinTrack_*_setup.exe
+
+WinTrack_*setup.exe

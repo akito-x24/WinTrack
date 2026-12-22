@@ -63,6 +63,13 @@ const CATEGORY_SHADES: Record<string, string[]> = {
     "#FFE0CC",
   ],
 
+  Tools: [
+    "#2DD4BF",
+    "#5EEAD4",
+    "#99F6E4",
+    "#CCFBF1",
+  ],
+
   Other: [
     "#B1BDCC",
     "#CBD5E1",
